@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 dependencies = []
-keywords = ["json", "cli", "formatter", "validator", "diff"]
+keywords = ["json", "cli", "formatter", "validator", "diff", "redaction", "security"]
 classifiers = [
     "Environment :: Console",
     "License :: OSI Approved :: MIT License",
