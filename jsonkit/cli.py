@@ -1,18 +1,20 @@
 """Command-line interface.
 
-Exit codes: 0 success; 1 invalid input (``validate``) or differences found
-(``diff``); 2 usage, input or output error.
+Exit codes: 0 success; 1 invalid input (validate) or differences found
+(diff); 2 usage, input or output error.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from typing import Any
 
 from . import __version__
 from .diff import Change, diff
 from .io import STDIN, JSONKitError, dumps, load, write_file, write_stdout
+from .redact import redact_document
 from .stats import collect
 
 EXIT_OK = 0
@@ -127,6 +129,27 @@ def _cmd_stats(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_redact(args: argparse.Namespace) -> int:
+    # Redaction deliberately has no in-place mode. Refuse an aliased output
+    # path before reading or writing so the original file remains untouched.
+    if args.output and args.file != STDIN:
+        if os.path.realpath(args.output) == os.path.realpath(args.file):
+            raise JSONKitError("output path must be different from input; redact never overwrites the source")
+    document = load(args.file)
+    extra_keys = [item.strip() for item in args.keys.split(",") if item.strip()]
+    redacted = redact_document(
+        document,
+        replacement=args.replacement,
+        extra_keys=extra_keys,
+    )
+    output = dumps(redacted, indent=args.indent, sort_keys=args.sort_keys) + "\n"
+    if args.output:
+        write_file(args.output, output)
+    else:
+        write_stdout(output)
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="jsonkit",
@@ -174,6 +197,14 @@ def build_parser() -> argparse.ArgumentParser:
     stats.add_argument("file", nargs="?", default=STDIN, help="input file (default: stdin)")
     stats.add_argument("--json", action="store_true", help="print statistics as JSON")
 
+    redact = add("redact", _cmd_redact, "Mask likely secrets in a JSON document by key name.")
+    redact.add_argument("file", nargs="?", default=STDIN, help="input file (default: stdin)")
+    redact.add_argument("-o", "--output", help="write the redacted result to a new file")
+    redact.add_argument("--replacement", default="[REDACTED]", help="replacement text (default: [REDACTED])")
+    redact.add_argument("--keys", default="", help="additional comma-separated sensitive key names")
+    redact.add_argument("--indent", type=_indent_width, default=2, help="spaces per level (default: 2)")
+    redact.add_argument("-s", "--sort-keys", action="store_true", help="sort object keys")
+
     return parser
 
 
@@ -185,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"jsonkit: error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except BrokenPipeError:
-        # The reader went away (e.g. `| head`); silence the flush at shutdown.
+        # The reader went away (e.g. | head); silence the flush at shutdown.
         sys.stdout = None
         return EXIT_OK
     except KeyboardInterrupt:

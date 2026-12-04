@@ -30,3 +30,4 @@ jobs:
         run: |
           jsonkit --version
           echo '{"a":1}' | jsonkit pretty
+          echo '{"password":"x"}' | jsonkit redact
